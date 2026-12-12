@@ -10213,7 +10213,7 @@ fprintf(stderr, "src |%s|\n", src);
 
 /* support new fontset 2022-Jan-04 */ 
 int
-font_find_scale_set(FILE *fp, int curmode, int curface, int cursize)
+font_find_scale_set(FILE *fp, int curmode, int curface, int cursize, int hscale, int ref)
 {
     char *afn;
     char *afhs;
@@ -10243,10 +10243,25 @@ font_find_scale_set(FILE *fp, int curmode, int curface, int cursize)
         afn, sadj, afhs, akratio, afh, afhmax);
 
     if(afn) {
+
 Echo("   setfont!\n");
+        fprintf(fp, "%% cursize %d hscale %d\n", cursize, hscale);
+/*
         fprintf(fp, 
         "        /%s findfont %d scalefont setfont %% %d\n",
             afn, afh, __LINE__);
+*/
+
+        if(hscale==100) {
+            fprintf(fp, 
+            "      /%s findfont %d scalefont setfont %% %d %d\n",
+                afn, afh, __LINE__, ref);
+        }
+        else {
+            fprintf(fp, 
+            "      /%s findfont %d scalefont [%.3f 0 0 1 0 0 ] makefont setfont %% %d %d\n",
+                afn, afh, (double)hscale/100, __LINE__, ref);
+        }
     }
     else {
         return -1;
@@ -10625,8 +10640,10 @@ P;
 P;
                         curface = newface;
                     }
+/*
 Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
-                    font_find_scale_set(fp, curmode, curface, cursize);
+                    font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
+*/
                 }
             }
             else
@@ -10642,23 +10659,15 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
                 txe_extract(mcpart, BUFSIZ, te);
                 Xpsescape(qs, BUFSIZ, curmode, curface, mcpart);
 
-                if(hscale!=100) {
-                    fprintf(fp, "  gsave %% text-scale\n");
-                    fprintf(fp, "    %.3f 1 scale\n", (double)hscale/100);
-                }
-    if(hscale!=100) {
-        fprintf(fp,
-        "        (%s) stringwidth pop /sstrw exch %.3f mul sstrw add def\n",
-            qs, (double)hscale/100);
-    }
-    else {
-        fprintf(fp,
-        "        (%s) stringwidth pop /sstrw exch sstrw add def\n",
-            qs);
-    }
-                if(hscale!=100) {
-                    fprintf(fp, "  grestore %% text-scale\n");
-                }
+/*
+                fprintf(fp, "%%cursize %d hscale %d\n", cursize, hscale);
+*/
+                font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
+
+                fprintf(fp,
+                    "      (%s) stringwidth pop /sstrw exch sstrw add def\n",
+                    qs);
+
 #if 1
                 /* check max height when it used */
                 if(afh>afhmax) {afhmax = afh; }
@@ -10862,6 +10871,14 @@ Echo("  --- drawing\n");
 
         for(j=0;j<tq->use;j++) {
             te = tq->slot[j];
+
+#if 0
+{
+char tmpstr[BUFSIZ];
+txe_sprint(tmpstr, BUFSIZ, te, 0);
+fprintf(fp, "%% j %d te %p |%s|\n", j, te, tmpstr);
+}
+#endif
             
             if(te->ct==TXE_CMD) {
                 newmode = -1;
@@ -10929,7 +10946,7 @@ P;
                         curface = newface;
                     }
 Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
-                    font_find_scale_set(fp, curmode, curface, cursize);
+                    font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
                 }
             }
             else
@@ -10945,23 +10962,13 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
                 txe_extract(mcpart, BUFSIZ, te);
                 Xpsescape(qs, BUFSIZ, curmode, curface, mcpart);
 
-                if(hscale!=100) {
-P;
-                    fprintf(fp, "  gsave %% comp\n");
-                    fprintf(fp, "    %.3f 1 scale\n", (double)hscale/100);
-                }
-
 Echo("D m/f/s %s(%d) %s(%d) %s(%d)\n",
     rassoc(fm_ial, curmode), curmode,
     rassoc(ff_ial, curface), curface,
     rassoc(fh_ial, cursize), cursize);
 
-                fprintf(fp, "        (%s) show %% %d\n", qs, __LINE__);
+                fprintf(fp, "      (%s) show %% %d\n", qs, __LINE__);
 
-                if(hscale!=100) {
-P;
-                    fprintf(fp, "  grestore %% comp\n");
-                }
             }
 
         }
