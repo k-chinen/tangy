@@ -10213,7 +10213,8 @@ fprintf(stderr, "src |%s|\n", src);
 
 /* support new fontset 2022-Jan-04 */ 
 int
-font_find_scale_set(FILE *fp, int curmode, int curface, int cursize, int hscale, int ref)
+font_find_scale_set(FILE *fp, int curmode, int curface, int cursize,
+        int hscale, int vscale, int ref)
 {
     char *afn;
     char *afhs;
@@ -10245,22 +10246,32 @@ font_find_scale_set(FILE *fp, int curmode, int curface, int cursize, int hscale,
     if(afn) {
 
 Echo("   setfont!\n");
-        fprintf(fp, "%% cursize %d hscale %d\n", cursize, hscale);
+/*
+        fprintf(fp, "%% cursize %d hscale %d vscale %d; %d\n",
+            cursize, hscale, vscale, __LINE__);
+*/
 /*
         fprintf(fp, 
         "        /%s findfont %d scalefont setfont %% %d\n",
             afn, afh, __LINE__);
 */
 
-        if(hscale==100) {
+        if(hscale==100 && vscale==100) {
+/*
+fprintf(fp, "%% change scale NOT %d %d\n", hscale, vscale);
+*/
             fprintf(fp, 
             "      /%s findfont %d scalefont setfont %% %d %d\n",
                 afn, afh, __LINE__, ref);
         }
         else {
+/*
+fprintf(fp, "%% change scale %d %d\n", hscale, vscale);
+*/
             fprintf(fp, 
-            "      /%s findfont %d scalefont [%.3f 0 0 1 0 0 ] makefont setfont %% %d %d\n",
-                afn, afh, (double)hscale/100, __LINE__, ref);
+            "      /%s findfont %d scalefont [%.3f 0 0 %.3f 0 0 ] makefont setfont %% %d %d\n",
+                afn, afh, (double)hscale/100, (double)vscale/100,
+                __LINE__, ref);
         }
     }
     else {
@@ -10312,6 +10323,7 @@ epsdraw_sstrbgY(FILE *fp, int x, int y, int wd, int ht,
     int       afh, afhmax;
     int     justify;
     int     hscale;
+    int     vscale;
     char    mcontall[BUFSIZ];
     char    mcontline[BUFSIZ];
     char    mcpart[BUFSIZ];
@@ -10533,6 +10545,7 @@ fprintf(stderr, "wd %d bgmargin %d\n", wd, bgmargin);
 
         justify = gjust;
         hscale = 100;
+        vscale = 100;
 
         fprintf(fp, "    %% enter str %d '%s' gy %d\n", i, uu->ssval, gy);
 
@@ -10544,6 +10557,7 @@ Echo("  --- calc size 1\n");
         curface = FF_SERIF;
         cursize = FH_NORMAL;
         hscale  = 100;
+        vscale  = 100;
 
 
         /* check content existance */
@@ -10600,10 +10614,26 @@ Echo("    token '%s'\n", token);
                         if(strncasecmp(token,"ascii", 5)==0) {
                             newmode = FM_ASCII;
                         }
+                        if(strncasecmp(token,"hscale", 6)==0) {
+                            hscale = atoi(token+6);
+/*
+fprintf(fp, "%%    got hscale %d token |%s|\n", hscale, token);
+*/
+                        }
+                        if(strncasecmp(token,"vscale", 6)==0) {
+                            vscale = atoi(token+6);
+/*
+fprintf(fp, "%%    got vscale %d token |%s|\n", vscale, token);
+Echo("    got vscale %d\n", vscale);
+*/
+                        }
                         if(strncasecmp(token,"scale", 5)==0) {
                             hscale = atoi(token+5);
-Echo("    hscale %d\n", hscale);
-
+                            vscale = atoi(token+5);
+/*
+fprintf(fp, "%%    got hscale %d vscale %d token |%s|\n", hscale, vscale, token);
+Echo("    got hscale %d vscale %d\n", hscale, vscale);
+*/
                         }
                         cc = assoc(fh_ial, token);
                         switch(cc) {
@@ -10642,7 +10672,8 @@ P;
                     }
 /*
 Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
-                    font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
+                    font_find_scale_set(fp, curmode, curface, cursize,
+                        hscale, vscale, __LINE__);
 */
                 }
             }
@@ -10660,9 +10691,15 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
                 Xpsescape(qs, BUFSIZ, curmode, curface, mcpart);
 
 /*
-                fprintf(fp, "%%cursize %d hscale %d\n", cursize, hscale);
+                fprintf(fp, "%% cursize %d hscale %d vscale %d; %d\n",  
+                    cursize, hscale, vscale, __LINE__);
 */
-                font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
+/*
+                font_find_scale_set(fp, curmode, curface, cursize,
+                    hscale, vscale, __LINE__);
+*/
+                font_find_scale_set(fp, curmode, curface, cursize,
+                    hscale, vscale, i*100+j);
 
                 fprintf(fp,
                     "      (%s) stringwidth pop /sstrw exch sstrw add def\n",
@@ -10774,6 +10811,7 @@ skip_bgdrawing:
 
         if(i<BUFSIZ) justify = jsar[i];
         hscale = 100;
+        vscale = 100;
 
         fprintf(fp, "    %% enter str %d '%s' gy %d\n", i, uu->ssval, gy);
 
@@ -10786,6 +10824,7 @@ Echo("  --- calc size 2\n");
         curface = FF_SERIF;
         cursize = FH_NORMAL;
         hscale  = 100;
+        vscale  = 100;
 
 
         if(mcar[i]<=0) {
@@ -10836,6 +10875,7 @@ Echo("  --- drawing\n");
         curface = FF_SERIF;
         cursize = FH_NORMAL;
         hscale  = 100;
+        vscale  = 100;
 
 #if 1
         fprintf(fp, "      %% justify %d\n", justify);
@@ -10902,11 +10942,16 @@ fprintf(fp, "%% j %d te %p |%s|\n", j, te, tmpstr);
                         }
                         if(strncasecmp(token,"scale", 5)==0) {
                             hscale = atoi(token+5);
-Echo("    hscale %d\n", hscale);
+                            vscale = atoi(token+5);
+Echo("    scale %d %d\n", hscale, vscale);
                         }
                         if(strncasecmp(token,"hscale", 6)==0) {
                             hscale = atoi(token+6);
 Echo("    hscale %d\n", hscale);
+                        }
+                        if(strncasecmp(token,"vscale", 6)==0) {
+                            vscale = atoi(token+6);
+Echo("    vscale %d\n", hscale);
                         }
                         cc = assoc(fh_ial, token);
                         switch(cc) {
@@ -10930,8 +10975,8 @@ Echo("    hscale %d\n", hscale);
                     }
                 }
 #if 0
-                if(cursize != newsize || curface != newface) 
 #endif
+                if(cursize != newsize || curface != newface) 
                 {
 Echo(" newface %d newsize %d newmode %d\n", newface, newsize, newmode);
                     if(newmode>=0) {
@@ -10946,7 +10991,12 @@ P;
                         curface = newface;
                     }
 Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
-                    font_find_scale_set(fp, curmode, curface, cursize, hscale, __LINE__);
+/*
+                    font_find_scale_set(fp, curmode, curface, cursize,
+                        hscale, vscale, __LINE__);
+*/
+                    font_find_scale_set(fp, curmode, curface, cursize,
+                        hscale, vscale, i*100+j);
                 }
             }
             else
@@ -10967,7 +11017,7 @@ Echo("D m/f/s %s(%d) %s(%d) %s(%d)\n",
     rassoc(ff_ial, curface), curface,
     rassoc(fh_ial, cursize), cursize);
 
-                fprintf(fp, "      (%s) show %% %d\n", qs, __LINE__);
+                fprintf(fp, "      (%s) show %% %d %d\n", qs, __LINE__, i*100+j);
 
             }
 
