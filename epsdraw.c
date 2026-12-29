@@ -10693,6 +10693,26 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
                 txe_extract(mcpart, BUFSIZ, te);
                 Xpsescape(qs, BUFSIZ, curmode, curface, mcpart);
 
+
+#if 1
+    {
+                char *afhs;
+                afhs = rassoc(fh_val_ial, cursize);
+                afh  = fht;
+                if(afhs!=NULL) {
+/*
+                    fprintf(fp, "%% afhs |%s| cursize %d\n", afhs, cursize);
+                    fprintf(fp, "%% old afh %d\n", afh);
+*/
+                    afh = atof(afhs)*fht;
+/*
+                    fprintf(fp, "%% new afh %d\n", afh);
+*/
+                }
+    }
+#endif
+
+
 /*
                 fprintf(fp, "%% cursize %d hscale %d vscale %d; %d\n",  
                     cursize, hscale, vscale, __LINE__);
@@ -10703,6 +10723,7 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
 */
                 font_find_scale_set(fp, curmode, curface, cursize,
                     hscale, vscale, i*100+j);
+                afh = (afh*vscale)/100;
 
                 fprintf(fp,
                     "      (%s) stringwidth pop /sstrw exch sstrw add def\n",
@@ -10712,6 +10733,10 @@ Echo(" curface %d cursize %d curmode %d\n", curface, cursize, curmode);
                 /* check max height when it used */
                 if(afh>afhmax) {afhmax = afh; }
 #endif
+/*
+                fprintf(fp, "%% i,j %d; cursize %d -> afh %d/%d\n",
+                    i*100+j, cursize, afh, afhmax);
+*/
             }
 
         }
