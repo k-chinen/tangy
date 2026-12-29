@@ -4736,6 +4736,7 @@ __drawpath_LT(FILE *fp,
 
     int    isfseg;
     int    fsegtype;
+    int    isclose;
 
 #if 0
     bwmsz = objunit/20;
@@ -4835,6 +4836,7 @@ P;
 
     trip  = 0.0;
     count = 0;
+    isclose = 0;
 
     for(i=0;i<qar->use;i++) {
 P;
@@ -5173,6 +5175,7 @@ skip_arcn:
             x2 = x1;
             y2 = y1;
             fprintf(fp, "  closepath %% CLOSE d\n");
+            isclose++;
             goto next;
             break;
 
@@ -5606,7 +5609,7 @@ P;
     }
 
 P;
-    if(xu->type==CMD_ULINE) {
+    if(isclose) {
         epsdraw_seglinearrow(fp, ydir, xox, xoy, x2, y2, x0, y0, xu, xns);
     }
 
