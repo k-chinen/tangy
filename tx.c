@@ -223,6 +223,9 @@ ins_kanji_shift(char *ds, int dlen, char *ss)
     unsigned char   *u;
     
     mlen = strlen(ss)*4+20+1;
+    if(def_fontspec) {
+        mlen += strlen(def_fontspec)+2;
+    }
     ms = (char*)alloca(mlen);
     if(!ms) {
         fprintf(stderr, "no memory (mlen %d)\n", mlen);
@@ -352,8 +355,13 @@ txe_parse(varray_t *ar, char *fs)
     int   il;
     int   tl;
 
-    il = strlen(fs);
-    tl = (il/2)*14+1;
+    /* charset conversion may double length, and "|KANJI|" and "|ASCII|"
+        (14 bytes) are inserted around each kanji part */
+    il = strlen(fs)*2;
+    if(def_fontspec) {
+        il += strlen(def_fontspec)+2;
+    }
+    tl = il + (il/2+1)*14 + 1;
     ts = (char*)alloca(tl);
     if(!ts) {
         fprintf(stderr, "no memory (il %d, tl %d)\n", il, tl);
