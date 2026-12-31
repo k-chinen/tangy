@@ -574,6 +574,7 @@ est_seg(ns* xns, ob *u, varray_t *opar, varray_t *segar,
     int *rfx, int *rfy,
     int *risx, int *risy, int *riex, int *riey)
 {
+    int isclose = 0;
     int     x, y;
     qbb_t   sbb;
 #if 0
@@ -916,7 +917,7 @@ P;
             break;
 
         case OA_CLOSE:  
-            FREG1(OA_CLOSE, jc, REL_COORD, 0, 0, 0, 0, 0);
+            isclose = 1;    /* registered at the end */
             break;
 
         case OA_RIGHT:      x += m; c++; ldir =    0; break;
@@ -1221,6 +1222,9 @@ Echo("bmx,bmy %d,%d\n", bmx, bmy);
         FREG1(OA_RLINETO, jc, REL_COORD, 0, x-lx, y-ly, 0, 0);
         lx = x;
         ly = y;
+    }
+    if(isclose) {
+        path_regsegclose(segar);
     }
         MARK("z ", x, y);
 

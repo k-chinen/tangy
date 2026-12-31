@@ -66,7 +66,7 @@ path_regsegclose(varray_t *segar)
     if(!e) {
         return -1;
     }
-    e->ptype        = OA_CLOSE;
+    e->ptype        = OA_ENDCLOSE;
     e->coordtype    = REL_COORD;
     ik = varray_push(segar, e);
 

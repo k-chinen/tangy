@@ -465,6 +465,7 @@ extern apair_t lo_ial[];
 #define OA_RLINETO          (353)
 #define OA_CURVETO          (354)
 #define OA_RCURVETO         (355)
+#define OA_ENDCLOSE         (358)   /* sentinel of closed segar; not keyword */
 #define OA_CLOSE            (359)
 #define OA_LINE             (360)
 

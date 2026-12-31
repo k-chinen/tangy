@@ -372,8 +372,8 @@ solve_gluemid(ob *u, int idir, int *rx, int *ry, double *rdir)
 
             case OA_RLINETO:
             case OA_FORWARD:
-            case OA_CLOSE:
-                if(e->ptype==OA_CLOSE)          { nx = ix;      ny = iy;      }
+            case OA_ENDCLOSE:
+                if(e->ptype==OA_ENDCLOSE)       { nx = ix;      ny = iy;      }
                 else if(e->coordtype==ABS_COORD){ nx = e->x1;   ny = e->y1;   }
                 else                            { nx = x+e->x1; ny = y+e->y1; }
                 len = sqrt((double)(nx-x)*(nx-x) + (double)(ny-y)*(ny-y));

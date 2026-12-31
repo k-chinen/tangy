@@ -3862,7 +3862,7 @@ MX(4, x2, y2);
             break;
 
 
-        case OA_CLOSE:
+        case OA_ENDCLOSE:
             x2 = x1;
             y2 = y1;
             if(f_close) {
@@ -4691,6 +4691,25 @@ extern int
 _bez_LT(FILE *fp, ob *xu, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4);
 
   
+/* draw the rest of dash which is cut at the end of previous segment */
+static int
+drawrest(FILE *fp, double x, double y, double a, int c, int ty,
+    double len, double *rest)
+{
+    double run;
+    double ex, ey;  /* not used */
+
+    if(*rest<1) {
+        *rest = 0;
+        return 0;
+    }
+    run = *rest<len ? *rest : len;
+    drawsym(fp, x, y, a, run, c, ty, x, y, &ex, &ey);
+    *rest -= run;
+
+    return 0;
+}
+
 int
 __drawpath_LT(FILE *fp,
     int ydir, int xox, int xoy, ob *xu, ns *xns, varray_t *qar)
@@ -4698,7 +4717,8 @@ __drawpath_LT(FILE *fp,
     double trip;
     double pitch;
     int    count;
-    double etrip;
+    double etrip;   /* length of this segment */
+    double rest;    /* rest of the last dash; it goes over the corner */
     int    nd;
     double u, ui;
     double vpitch;
@@ -4736,7 +4756,6 @@ __drawpath_LT(FILE *fp,
 
     int    isfseg;
     int    fsegtype;
-    int    isclose;
 
 #if 0
     bwmsz = objunit/20;
@@ -4836,7 +4855,7 @@ P;
 
     trip  = 0.0;
     count = 0;
-    isclose = 0;
+    rest  = 0.0;
 
     for(i=0;i<qar->use;i++) {
 P;
@@ -4944,6 +4963,8 @@ P;
             etrip = ((double)s->rad*2*M_PI)*((double)s->ang/360.0);
             nd = etrip / pitch;
 
+            drawrest(fp, x1, y1, cdir, count-1, gsym, etrip, &rest);
+
     if(nd<=0) goto skip_arc;
 
             if(trip<=0) {
@@ -4994,7 +5015,10 @@ P;
                     MP(1, (int)px, (int)py);
                 }
 
-                drawsym(fp, px, py, cdir+v, pitch, count, gsym, lx, ly, &cx, &cy);
+                u = (v*2*M_PI*s->rad)/360;
+                drawsym(fp, px, py, cdir+v, (etrip-u<pitch ? etrip-u : pitch),
+                    count, gsym, lx, ly, &cx, &cy);
+                rest = solve_dashpart(gsym, count)>0 ? u+pitch-etrip : 0;
 
                 lx = cx;
                 ly = cy;
@@ -5064,6 +5088,8 @@ skip_arc:
                     i, count, trip, etrip);
 #endif
 
+            drawrest(fp, x1, y1, cdir, count-1, gsym, etrip, &rest);
+
     if(nd<=0) goto skip_arcn;
 
             if(trip<=0) {
@@ -5119,7 +5145,10 @@ Echo("us %.3f vs %.3f; ue %.3f ve %.3f; etrip %.3f vi %.3f s->ang %.3f\n",
                 "%% i %3d count %3d: ttrip %8.2f v %8.2f px,py %8.2f %8.2f arcn\n",
                     i, count, ttrip, v, px, py);
 
-                drawsym(fp, px, py, cdir-v, pitch, count, gsym, lx, ly, &cx, &cy);
+                u = (v*2*M_PI*s->rad)/360;
+                drawsym(fp, px, py, cdir-v, (etrip-u<pitch ? etrip-u : pitch),
+                    count, gsym, lx, ly, &cx, &cy);
+                rest = solve_dashpart(gsym, count)>0 ? u+pitch-etrip : 0;
                 lx = cx;
                 ly = cy;
                 count++;
@@ -5171,12 +5200,18 @@ skip_arcn:
 
             break;
 
-        case OA_CLOSE:
-            x2 = x1;
-            y2 = y1;
-            fprintf(fp, "  closepath %% CLOSE d\n");
-            isclose++;
-            goto next;
+        case OA_ENDCLOSE:
+            /* the last side; same as line to the start point */
+            if(SQRT_2DD_I2D(x1,y1,x0,y0)<pitch/10) {
+                x2 = x1;
+                y2 = y1;
+                fprintf(fp, "  closepath %% CLOSE d\n");
+                goto next;
+            }
+            x2 = x0;
+            y2 = y0;
+            cdir = (int)(atan2(y2-y1,x2-x1)/rf);
+            goto coord_done;
             break;
 
         case OA_MOVETO:
@@ -5190,6 +5225,9 @@ skip_arcn:
                 y2 = s->y1 + y1;
             }
             fprintf(fp, "  %d %d moveto\n", x2, y2);
+            rest = 0;
+            x0 = x2;
+            y0 = y2;
             goto next;
             break;
 
@@ -5242,6 +5280,7 @@ skip_arcn:
             fprintf(fp, "gsave\n");
             fprintf(fp, "newpath\n");
             _bez_LT(fp, xu, x1, y1, x2, y2, x3, y3, x4, y4);
+            rest = 0;
             fprintf(fp, "grestore\n");
 
             x2 = x4;
@@ -5270,6 +5309,7 @@ skip_arcn:
             fprintf(fp, "gsave\n");
             fprintf(fp, "newpath\n");
             _bez_LT(fp, xu, x1, y1, x2, y2, x3, y3, x4, y4);
+            rest = 0;
             fprintf(fp, "grestore\n");
 
             x2 = x4;
@@ -5315,8 +5355,8 @@ P;
 Echo("FROM\n");
 Echo("%s: FORWARD FROM %d,%d\n", __func__, s->x1, s->y1);
 
-                x1 = s->x1 + xox;
-                y1 = s->y1 + xoy;
+                x0 = x1 = s->x1 + xox;
+                y0 = y1 = s->y1 + xoy;
 
                 /* skip */
                 continue;
@@ -5403,6 +5443,8 @@ fprintf(fp, "%% line %d cdir %d\n", __LINE__, cdir);
 
             ttrip = trip;
 
+            drawrest(fp, x1, y1, v, count-1, gsym, etrip, &rest);
+
             for(u=ui+us;u<=etrip-ue;u+=pitch) {
                 static double lpx, lpy;
                 double xd, yd;
@@ -5434,7 +5476,9 @@ fprintf(fp, "%% line %d cdir %d\n", __LINE__, cdir);
                 }
 
 
-                drawsym(fp, px, py, v, pitch, count, gsym, lx, ly, &cx, &cy);
+                drawsym(fp, px, py, v, (etrip-u<pitch ? etrip-u : pitch),
+                    count, gsym, lx, ly, &cx, &cy);
+                rest = solve_dashpart(gsym, count)>0 ? u+pitch-etrip : 0;
                 lx = cx;
                 ly = cy;
                 count++;
@@ -5491,6 +5535,10 @@ fprintf(fp, "%% line %d cdir %d\n", __LINE__, cdir);
                     drawsym(fp, px, py, v, pitch, count, gsym, lx, ly, &cx, &cy);
                     break;
                 }
+            }
+
+            if(s->ptype==OA_ENDCLOSE) {
+                fprintf(fp, "  closepath %% CLOSE d\n");
             }
 
 
@@ -5606,11 +5654,6 @@ P;
 
     if(xu->cob.marknode) {
         markfdot(xu->cob.outlinecolor, x1, y1);
-    }
-
-P;
-    if(isclose) {
-        epsdraw_seglinearrow(fp, ydir, xox, xoy, x2, y2, x0, y0, xu, xns);
     }
 
 #if 0
@@ -6432,6 +6475,8 @@ _bez_LT(FILE *fp, ob *xu, int x1, int y1, int x2, int y2, int x3, int y3, int x4
         case LT_MOUNTAIN:
         case LT_WAVED:
         case LT_ZIGZAG:
+        case LT_LMUST:
+        case LT_RMUST:
             a = atan2(dy,dx)/rf;
             drawsym(fp, (double)rx, (double)ry, (double)a,
                 (double)d, i, xu->cob.outlinetype, 
@@ -6514,6 +6559,9 @@ Zepsdraw_bcurveselfarrow(FILE *fp,
 #endif
         }
         else {
+            if(xu->cob.outlinetype==LT_LMUST || xu->cob.outlinetype==LT_RMUST) {
+                _bez_solid(fp, xu, ux, uy, px, py, qx, qy, vx, vy);
+            }
             _bez_LT(fp, xu, ux, uy, px, py, qx, qy, vx, vy);
 #if 0
             _bez_LT(fp, xu, xox+ux, xoy+uy, xox+px, xoy+py, xox+qx, xoy+qy, xox+vx, xoy+vy);
@@ -6665,6 +6713,9 @@ pos_done:
             _bez_solid(fp, xu, ux, uy, tx, ty, tx, ty, vx, vy);
         }
         else {
+            if(xu->cob.outlinetype==LT_LMUST || xu->cob.outlinetype==LT_RMUST) {
+                _bez_solid(fp, xu, ux, uy, tx, ty, tx, ty, vx, vy);
+            }
             _bez_LT(fp, xu, ux, uy, tx, ty, tx, ty, vx, vy);
         }
     }
