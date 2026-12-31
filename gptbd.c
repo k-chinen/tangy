@@ -14,10 +14,12 @@
 #include "font.h"
 #include "tx.h"
 #include "gstr.h"
+#include "gsstr.h"
 #include "bez.h"
 #include "xcur.h"
 
 #include "put.h"
+#include "seg.h"
 
 
 int
@@ -200,13 +202,13 @@ _X_pbpoint(int xdir, int da, ob *u, int *px, int *py)
             rv++; *px = u->wd/2;  *py = tan(ph*rf)*(u->wd/2);
             break;
     case 3: /* left side */
-            rv++; *px = -u->wd/2; *py = tan(ph*rf)*(u->wd/2);
+            rv++; *px = -u->wd/2; *py = tan(ph*rf)*(-u->wd/2);
             break;
     case 2: /* upper side */
             rv++; *py = u->ht/2;  *px = (u->ht/2)/tan(ph*rf);
             break;
     case 4: /* bottom sude */
-            rv++; *py = -u->ht/2; *px = (u->ht/2)/tan(ph*rf);
+            rv++; *py = -u->ht/2; *px = (-u->ht/2)/tan(ph*rf);
             break;
 #endif
 
@@ -319,19 +321,152 @@ _est_boardproject(int inag, ob *u, int px, int py,
 }
 
 
+/*
+ * solve anchor of port/board on glue which has its own path
+ *   - it is middle of the segment (line, arc or curve)
+ *     which holds the half of path length
+ *   - rx,ry is local; add gsx,gsy to get global one
+ *   - rdir is drawing direction at there
+ *   - idir is direction before the path
+ *   - return 0 and touch nothing when the path has no length
+ */
 int
-est_portboard4c(ns *xns, int gggtdir, ob *u, int xside,
-    int *ax, int *ay, int *bx, int *by,
-    int *cx, int *cy, int *dx, int *dy)
+solve_gluemid(ob *u, int idir, int *rx, int *ry, double *rdir)
+{
+    varray_t *sar;
+    seg      *e;
+    int       i, k, pass;
+    int       x, y, nx, ny, ix, iy;     /* current, next and initial */
+    int       cdir, sn;
+    double    mx, my, md;               /* middle of segment */
+    double    len, sum, half;
+    double    ax, ay, bx, by;
+
+    sar  = u->cob.segar;
+    half = 0;
+    if(!sar) {
+        return 0;
+    }
+
+    /* 1st pass: measure length, 2nd pass: find the segment */
+    for(pass=0;pass<2;pass++) {
+        x = y = ix = iy = 0;
+        cdir = idir;
+        sum  = 0;
+
+        for(i=0;i<sar->use;i++) {
+            e = (seg*)sar->slot[i];
+            if(!e) {
+                continue;
+            }
+
+            switch(e->ptype) {
+            case OA_DIR:    cdir  = e->ang;     continue;
+            case OA_INCDIR: cdir += e->ang;     continue;
+            case OA_DECDIR: cdir -= e->ang;     continue;
+
+            case OA_MOVETO:
+                x = ix = e->x1;
+                y = iy = e->y1;
+                continue;
+
+            case OA_RLINETO:
+            case OA_FORWARD:
+            case OA_CLOSE:
+                if(e->ptype==OA_CLOSE)          { nx = ix;      ny = iy;      }
+                else if(e->coordtype==ABS_COORD){ nx = e->x1;   ny = e->y1;   }
+                else                            { nx = x+e->x1; ny = y+e->y1; }
+                len = sqrt((double)(nx-x)*(nx-x) + (double)(ny-y)*(ny-y));
+                if(len<=0) {
+                    continue;
+                }
+                mx   = (x+nx)/2;
+                my   = (y+ny)/2;
+                md   = (180.0*atan2(ny-y,nx-x)/M_PI);
+                cdir = (int)md;
+                break;
+
+            case OA_ARC:
+            case OA_ARCN:
+                sn   = (e->ptype==OA_ARC) ? 1 : -1;
+                len  = e->rad*e->ang*rf;
+                ax   = x + e->rad*cos((cdir+90*sn)*rf);
+                ay   = y + e->rad*sin((cdir+90*sn)*rf);
+                md   = cdir + sn*e->ang/2.0;
+                mx   = ax + e->rad*cos((md-90*sn)*rf);
+                my   = ay + e->rad*sin((md-90*sn)*rf);
+                cdir = cdir + sn*e->ang;
+                nx   = ax + e->rad*cos((cdir-90*sn)*rf);
+                ny   = ay + e->rad*sin((cdir-90*sn)*rf);
+                break;
+
+            case OA_RCURVETO:
+                len = 0;
+                ax  = x;
+                ay  = y;
+                for(k=1;k<=10;k++) {
+                    _bez_pos(&bx, &by, k/10.0, x, y, x+e->x1, y+e->y1,
+                        x+e->x2, y+e->y2, x+e->x3, y+e->y3);
+                    len += sqrt((bx-ax)*(bx-ax) + (by-ay)*(by-ay));
+                    ax = bx;
+                    ay = by;
+                }
+                _bez_posdir(&mx, &my, &md, 0.5, x, y, x+e->x1, y+e->y1,
+                        x+e->x2, y+e->y2, x+e->x3, y+e->y3);
+                md   = md/rf;
+                nx   = x+e->x3;
+                ny   = y+e->y3;
+                cdir = (int)(atan2(e->y3-e->y2, e->x3-e->x2)/rf);
+                break;
+
+            default:        /* join, skip, marks and so on */
+                continue;
+            }
+
+            sum += len;
+            if(pass==1 && sum>=half-1) {
+                *rx   = (int)mx;
+                *ry   = (int)my;
+                *rdir = md;
+                return 1;
+            }
+            x = nx;
+            y = ny;
+        }
+
+        half = sum/2;
+        if(half<=0) {
+            return 0;
+        }
+    }
+
+    return 0;
+}
+
+
+/*
+ * estimate bounding box of port/board string
+ *   - obb is relative to center of the object (gx,gy)
+ *   - obb is empty (cc==0) when it returns negative value
+ *   - keep consistency with epsdraw_portboard()
+ */
+int
+est_portboardbb(ns *xns, int gggtdir, ob *u, int xside, qbb_t *obb)
 {
     int     valid=0;
     int     ik;
     
-    int     inag = -999;
+    int     ang;            /* direction from object to string */
+    int     srot;           /* additional rotation of string */
+    int     cen;            /* distance to center of string */
+    int     hlen;           /* half length of string with margin */
+    int     sx, sy;         /* center of string */
+    int     ax, ay, bx, by;
+    int     cx, cy, dx, dy;
 
     int     gap;
     int     swid;
-    int     dmyh;
+    int     shei;
 
     double  tdir;
     double  px, py, a;
@@ -341,7 +476,8 @@ est_portboard4c(ns *xns, int gggtdir, ob *u, int xside,
     double  mu, mv;
     double  pag, nag;
     char    astr[BUFSIZ];
-    int     qsx, qsy, qex, qey;
+    int     qsx=0, qsy=0, qex=0, qey=0;
+    int     qmx=0, qmy=0;
     varray_t *sar;
     int     old_t_;
 
@@ -355,6 +491,8 @@ est_portboard4c(ns *xns, int gggtdir, ob *u, int xside,
     Echo("%s: dir %d u %p oid %d type %d glue? %d\n",
         __func__, gggtdir, u, u->oid, u->type, ISGLUE(u->type));
 #endif
+
+    qbb_reset(obb);
 
     if(xside==OA_PORT&& !(u->cob.portstr)) {
         Error("%s: null string in port of oid %d\n", __func__, u->oid);
@@ -464,11 +602,12 @@ its_glue:
             px = (qsx+qex)/2;
             py = (qsy+qey)/2;
 #endif
-#if 1
-            px = py = 0;
-#endif
+            /* center of object is that of its bounding box */
+            tdir = gggtdir;
+            solve_gluemid(u, gggtdir, &qmx, &qmy, &tdir);
+            px = u->sx + qmx - (u->lx+u->rx)/2;
+            py = u->sy + qmy - (u->by+u->ty)/2;
 
-            tdir = (180.0*atan2(qey-qsy,qex-qsx)/M_PI);
             u->cob._dbginfo |= (5 << (xside-OA_PORT)*4);
         }
 
@@ -481,7 +620,10 @@ its_glue:
 
 not_glue:
     tdir = gggtdir;
-    ik = _X_pbpoint(gggtdir, 90, u, &ipx, &ipy);
+    ik = _X_pbpoint(gggtdir, (xside==OA_BOARD) ? -90 : 90, u, &ipx, &ipy);
+    if(!ik) {
+        return -4;
+    }
 #if 0
     fflush(stdout);
     fprintf(stdout,"_X_pbpoint ik %d\n", ik);
@@ -496,40 +638,61 @@ not_glue:
 
 posfix:
 
-    Echo("%% posfix oid %d, px %.2f py %.2f tdir %.2f pag %.2f nag %.2f\n",
-        u->oid, px, py, tdir, pag, nag);
+    Echo("%% posfix oid %d, px %.2f py %.2f tdir %.2f\n",
+        u->oid, px, py, tdir);
 
 
-    gap = def_pbstrgap;
-    gap += u->cob.outlinethick/2;
+    gap  = def_pbstrgap;
     swid = 0;
+    shei = 100;
+    ang  = 0;
+    srot = 0;
+
+    /* epsdraw_portboard() uses thickness and offset for glue only */
+    if(ISGLUE(u->type)) {
+        gap += u->cob.outlinethick/2;
+        if(xside==OA_PORT)  { gap += u->cob.portoffset;  }
+        if(xside==OA_BOARD) { gap += u->cob.boardoffset; }
+    }
 
     if(xside==OA_PORT) {
-        gap += u->cob.portoffset;
-        ik = est_strwh("", FF_SERIF, u->cob.portstr, &swid, &dmyh);
+        ang  = (int)(tdir+90);
+        srot = u->cob.portrotate;
+        ik = est_linestr(u->cob.portstr, &swid, &shei);
         Echo(" '%s' -> swid %d\n", u->cob.portstr, swid);
     }
     if(xside==OA_BOARD) {
-        gap += u->cob.boardoffset;
-        ik = est_strwh("", FF_SERIF, u->cob.boardstr, &swid, &dmyh);
+        ang  = (int)(tdir-90);
+        srot = u->cob.boardrotate;
+        ik = est_linestr(u->cob.boardstr, &swid, &shei);
         Echo(" '%s' -> swid %d\n", u->cob.boardstr, swid);
     }
 
 
-#if 0
-    swid = swid*def_textheight/100;
-#endif
-    swid = (swid+25)*def_textheight/100; /* add 1/4 char margin */
+    cen  = gap + swid*def_textheight/200;
+    hlen = (swid+50)*def_textheight/200; /* add 1/4 char margin to each end */
 
-    ik = jj(px, py, nag, gap, def_textheight,
-            ax, ay, bx, by);
+    /* taller than usual when size or scale is specified */
+    shei = (shei>100) ? def_textheight*shei/100 : def_textheight;
 
-    ik = jj(px, py, nag, gap+swid,   def_textheight,
-            cx, cy, dx, dy);
+    /* same order as xlrshow and xrrshow; shift to center, then rotate */
+    sx = (int)(px + cen*cos(ang*rf));
+    sy = (int)(py + cen*sin(ang*rf));
 
-    Echo("%s: out oid %d; ik %d dbg %02x nag %.2f %d,%d %d,%d %d,%d %d,%d\n",
+    ik = jj(sx, sy, ang+srot, -hlen, shei,
+            &ax, &ay, &bx, &by);
+
+    ik = jj(sx, sy, ang+srot,  hlen, shei,
+            &cx, &cy, &dx, &dy);
+
+    qbb_mark(obb, ax, ay);
+    qbb_mark(obb, bx, by);
+    qbb_mark(obb, cx, cy);
+    qbb_mark(obb, dx, dy);
+
+    Echo("%s: out oid %d; ik %d dbg %02x ang %d srot %d %d,%d %d,%d %d,%d %d,%d\n",
         __func__, u->oid,
-        ik, u->cob._dbginfo, nag, *ax, *ay, *bx, *by, *cx, *cy, *dx, *dy);
+        ik, u->cob._dbginfo, ang, srot, ax, ay, bx, by, cx, cy, dx, dy);
 
 #if 0
     _t_ = old_t_;

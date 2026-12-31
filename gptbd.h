@@ -10,6 +10,6 @@ int _est_boardproject(int inag, ob *u, int px, int py,
     int *ax, int *ay, int *bx, int *by,
     int *cx, int *cy, int *dx, int *dy);
 
-int est_portboard4c(ns *xns, int gggtdir, ob *u, int xside,
-    int *ax, int *ay, int *bx, int *by,
-    int *cx, int *cy, int *dx, int *dy);
+int solve_gluemid(ob *u, int idir, int *rx, int *ry, double *rdir);
+
+int est_portboardbb(ns *xns, int gggtdir, ob *u, int xside, qbb_t *obb);

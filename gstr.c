@@ -120,8 +120,8 @@ est_strwh(char *xfn, int xftype, char *ss, int *rwd, int *rht)
     i = 0;
     p = ss;
     while(*p) {
-        wsum += cw[*p];
-        if(ch[*p] > hmax) hmax = ch[*p];
+        wsum += cw[*p&0xff];
+        if(ch[*p&0xff] > hmax) hmax = ch[*p&0xff];
 #if 0
         fprintf(stderr, "  %2d: '%c' %3d/%-9d; %3d/%-9d\n",
             i, *p, cw[*p], wsum, ch[*p], hmax);

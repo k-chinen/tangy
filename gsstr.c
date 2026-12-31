@@ -4,6 +4,7 @@
 #include "word.h"
 
 #include "sstr.h"
+#include "gstr.h"
 
 #include "color.h"
 #include "gv.h"
@@ -546,6 +547,84 @@ skip_label:
     fprintf(stdout, "oid %d s - ", xoid); 
     qbb_fprint(stdout, obb);
 #endif
+
+    return 0;
+}
+
+/*
+ * estimate size of single line which is drawn as surface string
+ *   - unit is percent of def_textheight like est_strwh()
+ */
+int
+est_linestr(char *src, int *rwd, int *rht)
+{
+    varray_t *tq;
+    txe      *te;
+    char      token[BUFSIZ];
+    char      part[BUFSIZ];
+    char     *p, *val;
+    int       j, c, w, h;
+    int       mode, face, hs, vs;
+    double    sz, wsum, hmax;
+
+    mode = FM_ASCII;
+    face = FF_SERIF;
+    sz   = 1.0;
+    hs   = vs = 100;
+    wsum = 0;
+    hmax = 0;
+
+    tq = varray_new();
+    if(!tq) {
+        return -1;
+    }
+    varray_entrysprintfunc(tq, txe_sprint);
+    txe_parse(tq, src);
+
+    for(j=0;j<tq->use;j++) {
+        te = tq->slot[j];
+
+        if(te->ct==TXE_CMD) {
+            p = (te->st==TXE_CONST) ? te->cs : te->vs;
+            while(*p) {
+                p = draw_word(p, token, BUFSIZ, SSTR_SEPC);
+                if(strncasecmp(token, "kanji",  5)==0) mode = FM_KANJI;
+                if(strncasecmp(token, "ascii",  5)==0) mode = FM_ASCII;
+                if(strncasecmp(token, "hscale", 6)==0) hs = atoi(token+6);
+                if(strncasecmp(token, "vscale", 6)==0) vs = atoi(token+6);
+                if(strncasecmp(token, "scale",  5)==0) hs = vs = atoi(token+5);
+                c = assoc(ff_ial, token);
+                if(c>=0) face = c;
+                c = assoc(fh_ial, token);
+                if(c>=0) {
+                    val = rassoc(fh_val_ial, c);
+                    sz  = val ? atof(val) : 1.0;
+                }
+            }
+        }
+        else
+        if(te->ct==TXE_DATA) {
+            part[0] = '\0';
+            txe_extract(part, BUFSIZ, te);
+            if(!part[0]) continue;
+            if(mode==FM_KANJI) {
+                w = (int)(strlen(part)*50*akratio); /* 2 bytes a character */
+            }
+            else
+            if(face==FF_TYPE) {
+                w = strlen(part)*60;
+            }
+            else {
+                est_strwh("", face, part, &w, &h);
+            }
+            wsum += sz*w*hs/100;
+            if(sz*vs>hmax) hmax = sz*vs;
+        }
+    }
+    txe_release(tq);
+
+    *rwd = (int)wsum;
+    *rht = (int)hmax;
 
     return 0;
 }

@@ -2592,7 +2592,6 @@ Echo("\toid %d u a wd %d ht %d solved? %d\n",
         int   tdir;
         qbb_t ptbb;
         int   ik;
-        int   ax, ay, bx, by, cx, cy, dx, dy;
 
         if(u->cob.hasfrom && u->cob.hasto) {
             tdir = (int)(atan2(u->cey - u->csy, u->cex - u->csx) * 180.0/M_PI);
@@ -2601,18 +2600,10 @@ Echo("\toid %d u a wd %d ht %d solved? %d\n",
             tdir = dir;
         }
 
-        qbb_reset(&ptbb);
-
-        ik = est_portboard4c(xns, tdir, u, OA_PORT,
-                &ax, &ay, &bx, &by, &cx, &cy, &dx, &dy);
+        ik = est_portboardbb(xns, tdir, u, OA_PORT, &ptbb);
 #if 0
     fprintf(stderr, "%s:%d oid %d ik %d\n", __FILE__, __LINE__, u->oid, ik);
 #endif
-
-        qbb_mark(&ptbb, ax, ay);
-        qbb_mark(&ptbb, bx, by);
-        qbb_mark(&ptbb, cx, cy);
-        qbb_mark(&ptbb, cx, dy);
 
         u->cob.ptbb = ptbb;
     }
@@ -2621,7 +2612,6 @@ Echo("\toid %d u a wd %d ht %d solved? %d\n",
         int   tdir;
         qbb_t bdbb;
         int   ik;
-        int   ax, ay, bx, by, cx, cy, dx, dy;
 
         if(u->cob.hasfrom && u->cob.hasto) {
             tdir = (int)(atan2(u->cey - u->csy, u->cex - u->csx) * 180.0/M_PI);
@@ -2630,18 +2620,10 @@ Echo("\toid %d u a wd %d ht %d solved? %d\n",
             tdir = dir;
         }
 
-        qbb_reset(&bdbb);
-
-        ik = est_portboard4c(xns, tdir, u, OA_BOARD,
-                &ax, &ay, &bx, &by, &cx, &cy, &dx, &dy);
+        ik = est_portboardbb(xns, tdir, u, OA_BOARD, &bdbb);
 #if 0
 fprintf(stderr, "%s:%d oid %d ik %d\n", __FILE__, __LINE__, u->oid, ik);
 #endif
-
-        qbb_mark(&bdbb, ax, ay);
-        qbb_mark(&bdbb, bx, by);
-        qbb_mark(&bdbb, cx, cy);
-        qbb_mark(&bdbb, cx, dy);
 
         u->cob.bdbb = bdbb;
     }

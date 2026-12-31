@@ -10221,7 +10221,7 @@ font_find_scale_set(FILE *fp, int curmode, int curface, int cursize,
 {
     char *afn;
     char *afhs;
-    int   afh, afhmax;
+    int   afh, afhmax = -1;
     int   fht;
     double sadj;
 
@@ -10294,12 +10294,14 @@ epsdraw_sstrbgY(FILE *fp, int x, int y, int wd, int ht,
         int sx, int sy, int ex, int ey,
         int pos, int exhof, int exvof, int ro, int qhof, int qvof,
         int bgshape, int qbgmargin, int fgcolor, int bgcolor,
-        varray_t *ssar, int ugjust)
+        varray_t *ssar, int ugjust, int trot)
 {
 /*
  * 0pass routine
  *     1st - calcurate width and draw backgound round-box
  *     1nd - draw string
+ *
+ * trot: rotation on the center of text (after justification)
  */
 
     int   i;
@@ -10821,6 +10823,22 @@ skip_bgdrawing:
     fprintf(fp, "  %%%% text\n");
     fprintf(fp, "  gsave %% txtdraw\n");
 
+    if(trot!=0) {
+        int   vo;
+        char *hc;
+
+        vo = (py*n)/2-py+pyb;
+        hc = "0";
+        if(gjust==SJ_LEFT)  { hc = "sstrmw 2 div"; }
+        if(gjust==SJ_RIGHT) { hc = "sstrmw 2 div neg"; }
+
+        fprintf(fp, "    /sstrmw 0 def %% max width\n");
+        fprintf(fp, "    sstrwar { dup null eq { pop }\n");
+        fprintf(fp, "      { dup sstrmw gt { /sstrmw exch def } { pop } ifelse } ifelse } forall\n");
+        fprintf(fp, "    %s %d translate %d rotate %s neg %d translate\n",
+            hc, -vo, trot, hc, vo);
+    }
+
     gy = 0;
     for(i=0;i<ssar->use;i++) {
         gy -= py;
@@ -11077,7 +11095,7 @@ epsdraw_sstrbgX(FILE *fp, int x, int y, int wd, int ht,
 {
     return epsdraw_sstrbgY(fp, x, y, wd, ht, -999, -999, 999, 999,
             pos, exhof, exvof, ro, qhof, qvof,
-            bgshape, qbgmargin, fgcolor, bgcolor, ssar, ugjust);
+            bgshape, qbgmargin, fgcolor, bgcolor, ssar, ugjust, 0);
 }
 
 #undef MJ
@@ -16557,6 +16575,59 @@ _solve_pbpoint(FILE *fp, ns *xns, int xdir, int da, ob *u, int *px, int *py)
 }
 
 
+/*
+ * draw single line as surface string
+ *   - x,y is middle height of the line
+ *   - it uses current color
+ */
+static int
+epsdraw_linestr(FILE *fp, int x, int y, int just, int trot, char *src)
+{
+    varray_t *sar;
+    sstr      ss;
+    int       ik;
+
+    sar = varray_new();
+    if(!sar) {
+        return -1;
+    }
+    ss.ssval = src;
+    ss.ssopt = 0;
+    varray_push(sar, &ss);
+
+    ik = epsdraw_sstrbgY(fp, 0, y, objunit, objunit, 0, 0, 0, 0,
+            PO_CENTER, x, 0, 0, 0, 0,
+            0, 2, -1, -1, sar, just, trot);
+
+    varray_del(sar);
+
+    return ik;
+}
+
+/*
+ * draw port/board string
+ *   - x,y is on the object, dir is direction of string
+ *   - port ends before x,y and board starts after x,y with gap
+ */
+static int
+epsdraw_pbstr(FILE *fp, int side, double x, double y, double dir,
+    int gap, int srot, char *src)
+{
+    int ik;
+
+    fprintf(fp, "gsave %% %s\n", (side==OA_PORT) ? "port" : "board");
+    fprintf(fp, "  %.3f %.3f translate %.2f rotate\n", x, y, dir);
+    if(side==OA_PORT) {
+        ik = epsdraw_linestr(fp, -gap, 0, SJ_RIGHT, srot, src);
+    }
+    else {
+        ik = epsdraw_linestr(fp, gap, 0, SJ_LEFT, srot, src);
+    }
+    fprintf(fp, "grestore\n");
+
+    return ik;
+}
+
 int
 _epsdraw_portboard_glue(FILE *fp, ns *xns, int xdir, ob *u)
 {
@@ -16570,7 +16641,7 @@ _epsdraw_portboard_glue(FILE *fp, ns *xns, int xdir, ob *u)
     int     ik;
     int     pgap, bgap;
     char    astr[BUFSIZ];
-    int     qsx, qsy, qex, qey;
+    int     qsx=0, qsy=0, qex=0, qey=0, qmx=0, qmy=0;
     varray_t *sar;
 
 #if 1
@@ -16656,10 +16727,10 @@ _epsdraw_portboard_glue(FILE *fp, ns *xns, int xdir, ob *u)
             fprintf(fp, "%% oid %d sx %d sy %d\n", u->oid, qsx, qsy);
             fprintf(fp, "%% oid %d ex %d ey %d\n", u->oid, qex, qey);
 
-            px = u->gsx+(qsx+qex)/2;
-            py = u->gsy+(qsy+qey)/2;
+            solve_gluemid(u, xdir, &qmx, &qmy, &tdir);
+            px = u->gsx+qmx;
+            py = u->gsy+qmy;
 
-            tdir = (180.0*atan2(qey-qsy,qex-qsx)/M_PI);
         }
 
         pag = tdir-90;
@@ -16774,16 +16845,12 @@ _epsdraw_portboard_glue(FILE *fp, ns *xns, int xdir, ob *u)
 
 
     if(u->cob.portstr) {
-        psescape(astr, BUFSIZ, u->cob.portstr);
-        fprintf(fp, "%.3f %.3f %d %d %.2f %.2f (%s) xlrshow\n",
-            px, py, pgap, def_textheight,
-                pag, (double)u->cob.portrotate, astr);
+        epsdraw_pbstr(fp, OA_PORT, px, py, pag, pgap,
+            u->cob.portrotate, u->cob.portstr);
     }
     if(u->cob.boardstr) {
-        psescape(astr, BUFSIZ, u->cob.boardstr);
-        fprintf(fp, "%.3f %.3f %d %d %.2f %.2f (%s) xrrshow\n",
-            px, py, bgap, def_textheight,
-                pag, (double)u->cob.boardrotate, astr);
+        epsdraw_pbstr(fp, OA_BOARD, px, py, pag, bgap,
+            u->cob.boardrotate, u->cob.boardstr);
     }
 
     return 0;
@@ -16830,10 +16897,8 @@ epsdraw_portboard(FILE *fp, ns *xns, int xdir, ob *u)
     fprintf(fp, "  fill\n");
     fprintf(fp, "grestore\n");
 #endif
-            psescape(astr, BUFSIZ, u->cob.portstr);
-            fprintf(fp, "      %d %d %d %d %d %d (%s) xlrshow\n",
-                px, py, def_pbstrgap, def_textheight,
-                xdir-90, u->cob.portrotate, astr);
+            epsdraw_pbstr(fp, OA_PORT, px, py, xdir-90, def_pbstrgap,
+                u->cob.portrotate, u->cob.portstr);
         }
         else {
             Error("cannot solve %dth obj portpoint\n", u->oid);
@@ -16849,10 +16914,8 @@ epsdraw_portboard(FILE *fp, ns *xns, int xdir, ob *u)
     if(u->cob.boardstr) {   
         ik = _solve_pbpoint(fp, xns, xdir, -90, u, &bx, &by);
         if(ik) {
-            psescape(astr, BUFSIZ, u->cob.boardstr);
-            fprintf(fp, "      %d %d %d %d %d %d (%s) xrrshow\n",
-                bx, by, def_pbstrgap, def_textheight,
-                xdir-90, u->cob.boardrotate, astr);
+            epsdraw_pbstr(fp, OA_BOARD, bx, by, xdir-90, def_pbstrgap,
+                u->cob.boardrotate, u->cob.boardstr);
         }
         else {
             Error("cannot solve %dth obj boardpoint\n", u->oid);
@@ -16874,11 +16937,10 @@ epsdraw_note(FILE *fp, ob *u)
     int   ik;
     int   fht, fdc;
     char  mcont[BUFSIZ];
-    char  amcont[BUFSIZ];
     int   exa;
     char  tmp[BUFSIZ];
     char *p, *q;
-    int   fs;
+    int   sj;
 
 #define INVREV      (180+360*10)        /* inveres but special number */
 
@@ -16887,7 +16949,6 @@ epsdraw_note(FILE *fp, ob *u)
 
     fht = def_textheight;
     fdc = (int)(textdecentfactor*fht);
-    fs  = 0;
 
     for(o=0;o<PO_MAX;o++) {
         exa = 0;
@@ -16979,15 +17040,10 @@ epsdraw_note(FILE *fp, ob *u)
         fprintf(fp, "grestore\n");
 #endif
 
-        fprintf(fp, "gsave %d %d translate %d rotate\n",
+        fprintf(fp, "gsave %% note\n");
+        fprintf(fp, "      %d %d translate %d rotate\n",
             tx, ty, ta);
-
-        amcont[0] = '\0';
-        psescape(amcont, BUFSIZ, mcont);
-#if 0
-fprintf(stderr, "mcont  |%s|\n", mcont);
-fprintf(stderr, "amcont |%s|\n", amcont);
-#endif
+        sj = bj;
 
         if(exa) {
             fprintf(fp, "      %d rotate\n", exa);
@@ -17015,53 +17071,17 @@ fprintf(stderr, "amcont |%s|\n", amcont);
             fprintf(fp, "grestore\n");
 #endif
 
-
-            if(fs==0) {
-                fprintf(fp,
-            "      /%s findfont %d scalefont setfont %% note default\n",
-                def_fontname, fht);
-                fs++;
-            }
-
             if(exa==INVREV) {
-#if 0
-                changecolor(fp, 1);
-#endif
-
-                fprintf(fp, "      %d %d translate\n", 0, fdc);
-                if(bj==SJ_LEFT) {
-                    fprintf(fp, "      0 0 (%s) rshow\n", amcont);
-                }
-                if(bj==SJ_CENTER) {
-                    fprintf(fp, "      0 0 (%s) cshow\n", amcont);
-                }
-                if(bj==SJ_RIGHT) {
-                    fprintf(fp, "      0 0 (%s) lshow\n", amcont);
-                }
+                /* swap left and right, because string is turned over */
+                if(bj==SJ_LEFT)     { sj = SJ_RIGHT; }
+                if(bj==SJ_RIGHT)    { sj = SJ_LEFT;  }
             }
             else {
+                if(bj==SJ_CENTER)   { sj = SJ_LEFT;  }
+            }
+        }
 
-                fprintf(fp, "      %d %d translate\n", 0, fdc);
-                if(bj==SJ_LEFT||bj==SJ_CENTER) {
-                    fprintf(fp, "      0 0 (%s) lshow\n", amcont);
-                }
-                else {
-                    fprintf(fp, "      0 0 (%s) rshow\n", amcont);
-                }
-            }
-        }
-        else {
-            fprintf(fp, "      %d %d translate\n", 0, fdc);
-            if(bj==SJ_LEFT) {
-                fprintf(fp, "      0 0 (%s) lshow\n", amcont);
-            }
-            if(bj==SJ_CENTER) {
-                fprintf(fp, "      0 0 (%s) cshow\n", amcont);
-            }
-            if(bj==SJ_RIGHT) {
-                fprintf(fp, "      0 0 (%s) rshow\n", amcont);
-            }
-        }
+        epsdraw_linestr(fp, 0, fht-fht/2, sj, 0, mcont);
 
         fprintf(fp, "grestore\n");
     }
@@ -17485,7 +17505,7 @@ printf("sstr oid %d gx,y %d,%d\n", u->oid, u->gx, u->gy);
                 u->sx, u->sy, u->ex, u->ey,
                 u->cob.textposition, u->cob.texthoffset, u->cob.textvoffset,
                 u->cob.rotateval + u->cob.textrotate, 0, 0,
-                0, 2, u->cob.textcolor, _tbgc, u->cob.ssar, -1);
+                0, 2, u->cob.textcolor, _tbgc, u->cob.ssar, -1, 0);
 
         }
 
